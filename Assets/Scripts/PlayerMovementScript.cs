@@ -1,0 +1,233 @@
+using UnityEngine;
+
+public class PlayerMovementScript : MonoBehaviour
+{
+    [Header("Movement Settings")]
+    [SerializeField] private float maxSpeed = 12f;
+    [SerializeField] private float acceleration = 45f;
+
+    [Header("Jump Settings")]
+    [SerializeField] private float jumpVelocity = 15f;
+    [SerializeField] private float gravityWhileRising = 4f;
+    [SerializeField] private float gravityWhileFalling = 6f;
+    [SerializeField] private float coyoteTime = 0.1f;
+    [SerializeField] private float jumpBufferTime = 0.1f;
+
+    [Header("Ground Check Settings")]
+    [SerializeField] private Transform groundCheckLeft;
+    [SerializeField] private Transform groundCheckRight;
+    [SerializeField] private float groundCheckRadius = 0.2f;
+    [SerializeField] private LayerMask groundLayer;
+
+    [Header("Ceiling Bonk Settings")]
+    [SerializeField] private float ceilingStunDuration = 0.1f;
+    [SerializeField] private float ceilingNudgeSpeed = 2.5f;
+
+    /* [Header("Bounce Settings")]
+    [SerializeField] private float horizontalBounceMultiplier;
+    [SerializeField] private float verticalBounceMultiplier;
+
+    [Header("Sound Effects")]
+    [SerializeField] private AudioClip jumpSound;
+
+    [Header("Particle Effects")]
+    [SerializeField] private ParticleSystem dustParticles;
+
+    [Header("Is this player 2?")]
+    [SerializeField] private bool isPlayerTwo;
+    */
+
+    private bool isGrounded;
+    private bool isGroundedLeft;
+    private bool isGroundedRight;
+    private bool isJumping;
+    private bool isCeilingStunned;
+    private float ceilingStunTimer;
+    private bool ceilingDriftActive;
+    private float coyoteTimer;
+    private float jumpBufferTimer;
+    private Rigidbody2D rb;
+    private int facingDirection = 1;
+    private Vector2 previousVelocity;
+    private Animator animator;
+
+    private void Start()
+    {
+        rb = GetComponent<Rigidbody2D>();
+        animator = GetComponent<Animator>();
+    }
+
+    private void Update()
+    {
+        GroundCheck();
+        HandleJumpInput();
+        HandleFlip();
+        UpdateAnimator();
+    }
+
+    private void FixedUpdate()
+    {
+        if (isCeilingStunned)
+        {
+            float driftSpeed = ceilingDriftActive ? facingDirection * ceilingNudgeSpeed : 0f;
+            rb.linearVelocity = new Vector2(driftSpeed, 0f);
+
+            ceilingStunTimer -= Time.fixedDeltaTime;
+            if (ceilingStunTimer <= 0f)
+            {
+                isCeilingStunned = false;
+            }
+        }
+
+        float input = /* isPlayerTwo ? Input.GetAxisRaw("HorizontalP2") : */Input.GetAxisRaw("Horizontal");
+        MovePlayer(input);
+        ApplyGravity();
+        previousVelocity = rb.linearVelocity;
+    }
+
+    private void GroundCheck()
+    {
+        isGroundedLeft = Physics2D.OverlapCircle(groundCheckLeft.position, groundCheckRadius, groundLayer);
+        isGroundedRight = Physics2D.OverlapCircle(groundCheckRight.position, groundCheckRadius, groundLayer);
+        isGrounded = isGroundedLeft || isGroundedRight;
+
+        if (isGrounded)
+        {
+            isJumping = false;
+            coyoteTimer = coyoteTime;
+        }
+        else
+        {
+            coyoteTimer -= Time.deltaTime;
+        }
+    }
+
+    private void HandleJumpInput()
+    {
+        if (/*isPlayerTwo ? Input.GetButtonDown("JumpP2") : */Input.GetButtonDown("Jump"))
+            jumpBufferTimer = jumpBufferTime;
+        else
+            jumpBufferTimer -= Time.deltaTime;
+
+        if (jumpBufferTimer > 0f && coyoteTimer > 0f && rb.linearVelocity.y <= 0.01f)
+        {
+            isJumping = true;
+            jumpBufferTimer = 0f;
+            coyoteTimer = 0f;
+            // SoundFXManager.instance.PlaySound(jumpSound, transform);
+            // dustParticles.Play();
+            rb.linearVelocity = new Vector2(rb.linearVelocity.x, jumpVelocity);
+        }
+    }
+
+    private void HandleFlip()
+    {
+        if (!isGrounded)
+            return;
+
+        float input = Input.GetAxisRaw("Horizontal");
+        if (input != 0f && Mathf.Sign(input) != facingDirection)
+        {
+            Flip();
+            facingDirection = (int)Mathf.Sign(input);
+        }
+    }
+
+    private void UpdateAnimator()
+    {
+        if (animator != null)
+        {
+            animator.SetBool("isRunning", Mathf.Abs(rb.linearVelocity.x) > 0.01f);
+            animator.SetBool("isGrounded", isGrounded);
+            animator.SetBool("isJumping", isJumping && rb.linearVelocity.y > 0f);
+            animator.SetBool("isFalling", rb.linearVelocity.y < 0f && !isGrounded);
+            animator.SetBool("isIdle", isGrounded && Mathf.Abs(rb.linearVelocity.x) < 0.01f);
+        }
+    }
+
+    private void MovePlayer(float input)
+    {
+        if (!isGrounded)
+            return;
+        float targetSpeed = input * maxSpeed;
+        float newXVelocity = Mathf.MoveTowards(rb.linearVelocity.x, targetSpeed, acceleration * Time.fixedDeltaTime);
+        rb.linearVelocity = new Vector2(newXVelocity, rb.linearVelocity.y);
+    }
+
+    private void ApplyGravity()
+    {
+        if (isCeilingStunned)
+            return;
+
+        rb.gravityScale = rb.linearVelocity.y > 0f ? gravityWhileRising : gravityWhileFalling;
+    }
+
+    private void OnCollisionEnter2D(Collision2D collision)
+    {
+        for (int i = 0; i < collision.contactCount; i++)
+        {
+            if (collision.GetContact(i).normal.y < -0.5f)
+            {
+                HandleCeilingHit(collision);
+                return;
+            }
+        }
+    }
+
+    private void HandleCeilingHit(Collision2D collision)
+    {
+        TriggerCeilingBump(collision);
+
+        isCeilingStunned = true;
+        ceilingStunTimer = ceilingStunDuration;
+        ceilingDriftActive = Mathf.Abs(rb.linearVelocity.x) > 1f;
+        float driftSpeed = ceilingDriftActive ? facingDirection * ceilingNudgeSpeed : 0f;
+        rb.linearVelocity = new Vector2(driftSpeed, 0f);
+        rb.gravityScale = 0f;
+        isJumping = false;
+    }
+
+    private void TriggerCeilingBump(Collision2D collision)
+    {
+        Renderer platformRenderer = collision.collider.GetComponentInParent<Renderer>();
+        if (platformRenderer == null)
+            return;
+        Material mat = platformRenderer.material;
+        // Debug.Log("Bump should be triggered now")
+        mat.SetFloat("_Center", collision.GetContact(0).point.x);
+        mat.SetFloat("_StartTime", Time.time); //it took me 6 FUCKING HOURS to get this working. do NOT touch this.
+    }
+
+    private void Flip()
+    {
+        /*if (isGrounded)
+        {
+            dustParticles.Play();
+            }*/
+
+        Vector3 scale = transform.localScale;
+        scale.x *= -1;
+        transform.localScale = scale;
+    }
+
+    /*private void OnCollisionEnter2D(Collision2D collision)
+    {
+        if (!isGrounded)
+        {
+            Vector2 hitDirection = collision.GetContact(0).normal; // direction pointing away from the surface that was hit
+
+            if (Mathf.Abs(hitDirection.x) > Mathf.Abs(hitDirection.y)) // bounce when hitting the side of a platform
+            {
+                rb.linearVelocity = new Vector2(0f, previousVelocity.y);
+                var horizontalBouncePower = maxSpeed * horizontalBounceMultiplier;
+                rb.AddForce(new Vector2(hitDirection.x * horizontalBouncePower, 0f), ForceMode2D.Impulse);
+            }
+            else if (hitDirection.y < -0.5f && collision.gameObject.CompareTag("Ceiling")) // bounce when hitting the bottom of the ceiling
+            {
+                rb.linearVelocity = new Vector2(previousVelocity.x, 0f);
+                var verticalBouncePower = jumpPower * verticalBounceMultiplier;
+                rb.AddForce(new Vector2(0f, -verticalBouncePower), ForceMode2D.Impulse);
+            }
+        }
+    }*/
+}
