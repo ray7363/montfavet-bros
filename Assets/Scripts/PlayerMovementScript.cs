@@ -23,6 +23,10 @@ public class PlayerMovementScript : MonoBehaviour
     [SerializeField] private float ceilingStunDuration = 0.1f;
     [SerializeField] private float ceilingNudgeSpeed = 2.5f;
 
+    [Header("Enemy Flip Settings")]
+    [SerializeField] private CircleCollider2D flipTrigger;
+    [SerializeField] private float flipTriggerDuration = 0.1f;
+
     /* [Header("Bounce Settings")]
     [SerializeField] private float horizontalBounceMultiplier;
     [SerializeField] private float verticalBounceMultiplier;
@@ -46,6 +50,7 @@ public class PlayerMovementScript : MonoBehaviour
     private bool ceilingDriftActive;
     private float coyoteTimer;
     private float jumpBufferTimer;
+    private float flipTriggerTimer;
     private Rigidbody2D rb;
     private int facingDirection = 1;
     private Vector2 previousVelocity;
@@ -55,6 +60,7 @@ public class PlayerMovementScript : MonoBehaviour
     {
         rb = GetComponent<Rigidbody2D>();
         animator = GetComponent<Animator>();
+        flipTrigger.enabled = false;
     }
 
     private void Update()
@@ -63,6 +69,19 @@ public class PlayerMovementScript : MonoBehaviour
         HandleJumpInput();
         HandleFlip();
         UpdateAnimator();
+        UpdateFlipTrigger();
+    }
+
+    private void UpdateFlipTrigger()
+    {
+        if (flipTriggerTimer <= 0f)
+            return;
+
+        flipTriggerTimer -= Time.deltaTime;
+        if (flipTriggerTimer <= 0f)
+        {
+            flipTrigger.enabled = false;
+        }
     }
 
     private void FixedUpdate()
@@ -89,7 +108,8 @@ public class PlayerMovementScript : MonoBehaviour
     {
         isGroundedLeft = Physics2D.OverlapCircle(groundCheckLeft.position, groundCheckRadius, groundLayer);
         isGroundedRight = Physics2D.OverlapCircle(groundCheckRight.position, groundCheckRadius, groundLayer);
-        isGrounded = isGroundedLeft || isGroundedRight;
+
+        isGrounded = (isGroundedLeft || isGroundedRight) && Mathf.Abs(rb.linearVelocity.y) <= 0.01f;
 
         if (isGrounded)
         {
@@ -116,7 +136,19 @@ public class PlayerMovementScript : MonoBehaviour
             coyoteTimer = 0f;
             // SoundFXManager.instance.PlaySound(jumpSound, transform);
             // dustParticles.Play();
-            rb.linearVelocity = new Vector2(rb.linearVelocity.x, jumpVelocity);
+
+            //in the original mario bros, jumping always launches you at max speed in the held direction,
+            //no matter how far along the ground acceleration you were
+            float input = /* isPlayerTwo ? Input.GetAxisRaw("HorizontalP2") : */Input.GetAxisRaw("Horizontal");
+            float jumpXVelocity = input != 0f ? input * maxSpeed : rb.linearVelocity.x;
+            rb.linearVelocity = new Vector2(jumpXVelocity, jumpVelocity);
+
+            //face the direction you're jumping towards, since HandleFlip only runs while grounded
+            if (input != 0f && (int)Mathf.Sign(input) != facingDirection)
+            {
+                Flip();
+                facingDirection = (int)Mathf.Sign(input);
+            }
         }
     }
 
@@ -162,6 +194,17 @@ public class PlayerMovementScript : MonoBehaviour
         rb.gravityScale = rb.linearVelocity.y > 0f ? gravityWhileRising : gravityWhileFalling;
     }
 
+    private void OnTriggerEnter2D(Collider2D other)
+    {
+        if (!flipTrigger.enabled || !flipTrigger.IsTouching(other))
+            return;
+
+        if (other.TryGetComponent(out Enemy enemy))
+        {
+            enemy.TryFlip();
+        }
+    }
+
     private void OnCollisionEnter2D(Collision2D collision)
     {
         for (int i = 0; i < collision.contactCount; i++)
@@ -177,6 +220,9 @@ public class PlayerMovementScript : MonoBehaviour
     private void HandleCeilingHit(Collision2D collision)
     {
         TriggerCeilingBump(collision);
+
+        flipTrigger.enabled = true;
+        flipTriggerTimer = flipTriggerDuration;
 
         isCeilingStunned = true;
         ceilingStunTimer = ceilingStunDuration;
