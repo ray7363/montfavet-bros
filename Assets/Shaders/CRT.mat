@@ -38,6 +38,7 @@ Material:
     m_Ints: []
     m_Floats:
     - _BlurOffset: 0.002
+    - _NumberOfScanLines: 200
     - _ScanLinesSpeed: 0.051
     m_Colors:
     - _Color: {r: 1, g: 1, b: 1, a: 1}

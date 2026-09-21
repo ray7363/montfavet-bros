@@ -10,19 +10,25 @@ public abstract class Enemy : MonoBehaviour
     [Header("Ground Check Settings")]
     [SerializeField] protected Transform groundCheckLeft;
     [SerializeField] protected Transform groundCheckRight;
+    [SerializeField] protected Transform flippedGroundCheckLeft;
+    [SerializeField] protected Transform flippedGroundCheckRight;
     [SerializeField] protected float groundCheckRadius;
     [SerializeField] protected LayerMask groundLayer;
 
     [Header("Flip Settings")]
     [SerializeField] protected Vector2 flipBounceForce = new Vector2(2.5f, 3f);
+    [SerializeField] protected float flipCooldown = 0.25f;
 
     public int scoreToGive;
     protected bool canBeFlipped = true;
     protected bool DeathCoroutineExecuted;
     protected bool isFlipped;
     protected bool isDead;
+    protected float lastFlipTime = -Mathf.Infinity;
     protected bool isGroundedLeft;
     protected bool isGroundedRight;
+    protected bool fIsGroundedLeft;
+    protected bool fIsGroundedRight;
     protected bool isGrounded;
     protected float moveDirection = 1f;
     protected Rigidbody2D rb;
@@ -39,6 +45,7 @@ public abstract class Enemy : MonoBehaviour
 
     protected virtual void Update()
     {
+        GroundCheck();
         if (!DeathCoroutineExecuted && isDead)
         {
             StartCoroutine(DeathCoroutine());
@@ -51,6 +58,22 @@ public abstract class Enemy : MonoBehaviour
             Move();
     }
 
+    protected virtual void GroundCheck()
+    {
+        if (!isFlipped)
+        {
+            isGroundedLeft = Physics2D.OverlapCircle(groundCheckLeft.position, groundCheckRadius, groundLayer);
+            isGroundedRight = Physics2D.OverlapCircle(groundCheckRight.position, groundCheckRadius, groundLayer);
+            isGrounded = (isGroundedLeft || isGroundedRight) && Mathf.Abs(rb.linearVelocity.y) <= 0.01f;
+        }
+        else
+        {
+            fIsGroundedLeft = Physics2D.OverlapCircle(flippedGroundCheckLeft.position, groundCheckRadius, groundLayer);
+            fIsGroundedRight = Physics2D.OverlapCircle(flippedGroundCheckRight.position, groundCheckRadius, groundLayer);
+            isGrounded = (fIsGroundedLeft || fIsGroundedRight) && Mathf.Abs(rb.linearVelocity.y) <= 0.01f;
+        }
+    }
+
     protected virtual void Move()
     {
         rb.linearVelocity = new Vector2(moveDirection * speed, rb.linearVelocity.y);
@@ -58,20 +81,26 @@ public abstract class Enemy : MonoBehaviour
 
     public virtual void TryFlip()
     {
-        if (canBeFlipped && !isFlipped && !isDead)
+        if (canBeFlipped && isGrounded && !isDead && Time.time >= lastFlipTime + flipCooldown)
             Flip();
     }
 
     protected virtual void Flip()
     {
-        isFlipped = true;
+        isFlipped = !isFlipped;
+        lastFlipTime = Time.time;
 
+        if (isFlipped)
+        {
+            rb.linearVelocity = new Vector2(-moveDirection * flipBounceForce.x, flipBounceForce.y);
+        }
+        else
+        {
+            rb.linearVelocity = new Vector2(0f, flipBounceForce.y);
+        }
         Vector3 scale = transform.localScale;
-        scale.y = -Mathf.Abs(scale.y);
+        scale.y = isFlipped ? -Mathf.Abs(scale.y) : Mathf.Abs(scale.y);
         transform.localScale = scale;
-
-        //bounce up and backwards when flipped
-        rb.linearVelocity = new Vector2(-moveDirection * flipBounceForce.x, flipBounceForce.y);
     }
 
     protected virtual void SidewaysFlip()
@@ -83,8 +112,8 @@ public abstract class Enemy : MonoBehaviour
 
     protected virtual void OnTriggerEnter2D(Collider2D other)
     {
-        if (other.isTrigger) return; //ignore trigger colliders (like the player's flip circle), only react to solid colliders
-        if (other.GetComponentInParent<PlayerMovementScript>() == null) return; //platforms can't kill this enemy, only the player can (fixes the flipped enemy dying when it lands back on a platform)
+        if (other.isTrigger) return;
+        if (other.GetComponentInParent<PlayerMovementScript>() == null) return;
         if (!isFlipped) return; //will add behavior so that the player dies when colliding with the enemy
         else
         {
@@ -96,8 +125,10 @@ public abstract class Enemy : MonoBehaviour
     protected virtual IEnumerator DeathCoroutine()
     {
         DeathCoroutineExecuted = true;
-        rb.linearVelocity = new Vector2(-moveDirection * (flipBounceForce.x / 2), (flipBounceForce.y / 2));
-        coll.enabled = false;
+        rb.linearVelocity = new Vector2(-moveDirection * (flipBounceForce.x / 2f), flipBounceForce.y / 1.5f);
+        rb.gravityScale = 2;
+        foreach (Collider2D collider in GetComponents<Collider2D>())
+            collider.enabled = false;
         yield return new WaitForSeconds(2f);
         Destroy(gameObject);
     }
