@@ -1,10 +1,11 @@
 using System.Collections;
 using UnityEngine;
+using UnityEngine.PlayerLoop;
 
 public abstract class Enemy : MonoBehaviour
 {
     [Header("Movement Settings")]
-    [SerializeField] protected float speed;
+    [SerializeField] protected float speed = 1;
     [SerializeField] protected float jumpForce;
 
     [Header("Ground Check Settings")]
@@ -12,19 +13,24 @@ public abstract class Enemy : MonoBehaviour
     [SerializeField] protected Transform groundCheckRight;
     [SerializeField] protected Transform flippedGroundCheckLeft;
     [SerializeField] protected Transform flippedGroundCheckRight;
-    [SerializeField] protected float groundCheckRadius;
+    [SerializeField] protected float groundCheckRadius = 0.2f;
     [SerializeField] protected LayerMask groundLayer;
 
     [Header("Flip Settings")]
-    [SerializeField] protected Vector2 flipBounceForce = new Vector2(2.5f, 3f);
+    [SerializeField] protected Vector2 flipBounceForce = new (1f, 3f);
     [SerializeField] protected float flipCooldown = 0.25f;
 
     public int scoreToGive;
+    
+    protected float bottomConstraint = -2.8f;
+    protected float topConstraint = 3.5f;
+    protected float rightConstraint = 6.4f;
+    protected float leftConstraint = -6.4f;
+    protected float timeToFlip = 0.25f;
     protected bool canBeFlipped = true;
     protected bool DeathCoroutineExecuted;
     protected bool isFlipped;
     protected bool isDead;
-    protected float lastFlipTime = -Mathf.Infinity;
     protected bool isGroundedLeft;
     protected bool isGroundedRight;
     protected bool fIsGroundedLeft;
@@ -46,10 +52,12 @@ public abstract class Enemy : MonoBehaviour
     protected virtual void Update()
     {
         GroundCheck();
+        Warp();
         if (!DeathCoroutineExecuted && isDead)
         {
             StartCoroutine(DeathCoroutine());
         }
+        timeToFlip -= Time.deltaTime;
     }
 
     protected virtual void FixedUpdate()
@@ -74,6 +82,17 @@ public abstract class Enemy : MonoBehaviour
         }
     }
 
+    protected virtual void Warp()
+    {
+        Vector3 newPosition = transform.position;
+
+        if (transform.position.y < bottomConstraint && (transform.position.x > rightConstraint ||  transform.position.x < leftConstraint))
+        {
+            newPosition.y = topConstraint;
+        }
+        transform.position = newPosition;   
+    }
+    
     protected virtual void Move()
     {
         rb.linearVelocity = new Vector2(moveDirection * speed, rb.linearVelocity.y);
@@ -81,14 +100,15 @@ public abstract class Enemy : MonoBehaviour
 
     public virtual void TryFlip()
     {
-        if (canBeFlipped && isGrounded && !isDead && Time.time >= lastFlipTime + flipCooldown)
+        if (canBeFlipped && isGrounded && !isDead && timeToFlip <= 0)
             Flip();
     }
 
     protected virtual void Flip()
     {
         isFlipped = !isFlipped;
-        lastFlipTime = Time.time;
+        
+        timeToFlip = flipCooldown;
 
         if (isFlipped)
         {
