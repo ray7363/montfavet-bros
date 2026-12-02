@@ -1,3 +1,4 @@
+using System.Collections;
 using UnityEngine;
 
 public class PlayerMovementScript : MonoBehaviour
@@ -54,7 +55,8 @@ public class PlayerMovementScript : MonoBehaviour
     private Rigidbody2D rb;
     private int facingDirection = 1;
     private Vector2 previousVelocity;
-    private Animator animator;
+    private bool hasStopped;
+    [SerializeField] private Animator animator;
 
     private void Start()
     {
@@ -70,6 +72,7 @@ public class PlayerMovementScript : MonoBehaviour
         HandleFlip();
         UpdateAnimator();
         UpdateFlipTrigger();
+        if (hasStopped) StartCoroutine(HaltCoroutine());
     }
 
     private void UpdateFlipTrigger()
@@ -99,6 +102,7 @@ public class PlayerMovementScript : MonoBehaviour
         }
 
         float input = /* isPlayerTwo ? Input.GetAxisRaw("HorizontalP2") : */Input.GetAxisRaw("Horizontal");
+        hasStopped = Input.GetButtonUp("Horizontal");
         MovePlayer(input);
         ApplyGravity();
         previousVelocity = rb.linearVelocity;
@@ -137,8 +141,6 @@ public class PlayerMovementScript : MonoBehaviour
             // SoundFXManager.instance.PlaySound(jumpSound, transform);
             // dustParticles.Play();
 
-            //in the original mario bros, jumping always launches you at max speed in the held direction,
-            //no matter how far along the ground acceleration you were
             float input = /* isPlayerTwo ? Input.GetAxisRaw("HorizontalP2") : */Input.GetAxisRaw("Horizontal");
             float jumpXVelocity = input != 0f ? input * maxSpeed : rb.linearVelocity.x;
             rb.linearVelocity = new Vector2(jumpXVelocity, jumpVelocity);
@@ -161,6 +163,7 @@ public class PlayerMovementScript : MonoBehaviour
         if (input != 0f && Mathf.Sign(input) != facingDirection)
         {
             Flip();
+            animator.Play("Stop");
             facingDirection = (int)Mathf.Sign(input);
         }
     }
@@ -169,11 +172,13 @@ public class PlayerMovementScript : MonoBehaviour
     {
         if (animator != null)
         {
-            animator.SetBool("isRunning", Mathf.Abs(rb.linearVelocity.x) > 0.01f);
-            animator.SetBool("isGrounded", isGrounded);
-            animator.SetBool("isJumping", isJumping && rb.linearVelocity.y > 0f);
-            animator.SetBool("isFalling", rb.linearVelocity.y < 0f && !isGrounded);
-            animator.SetBool("isIdle", isGrounded && Mathf.Abs(rb.linearVelocity.x) < 0.01f);
+            animator.SetBool("IsGrounded", isGrounded);
+            animator.SetBool("IsRunning", Mathf.Abs(rb.linearVelocity.x) > 0.01f);
+            animator.SetFloat("Speed", rb.linearVelocity.x);
+        }
+        else
+        {
+            Debug.Log("no animator");
         }
     }
 
@@ -242,6 +247,13 @@ public class PlayerMovementScript : MonoBehaviour
         // Debug.Log("Bump should be triggered now")
         mat.SetFloat("_Center", collision.GetContact(0).point.x);
         mat.SetFloat("_StartTime", Time.time); //it took me 6 FUCKING HOURS to get this working. do NOT touch this.
+    }
+
+    private IEnumerator HaltCoroutine()
+    {
+        animator.SetTrigger("HasStopped");
+        yield return new WaitForSecondsRealtime(0.5f);
+        hasStopped = false;
     }
 
     private void Flip()

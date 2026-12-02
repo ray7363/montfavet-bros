@@ -1,29 +1,30 @@
-using System;
+using System.Collections;
 using UnityEngine;
 using UnityEngine.Video;
 
 public class IntroScript : MonoBehaviour
 {
-    public class DestroyAfterVideo : MonoBehaviour
+    public VideoPlayer firstVideoToPlay;
+    public VideoPlayer nextVideoToPlay;
+    public VideoPlayer nextNextVideoToPlay;
+    
+    public void Start()
     {
-        private VideoPlayer videoPlayer;
-        private bool hasStartedPlaying = false;
+        Time.timeScale = 0;
+        StartCoroutine(DestroyIntro());
+    }
 
-        private void Awake()
-        {
-            videoPlayer = GetComponent<VideoPlayer>();
-        }
-
-        private void Update()
-        {
-            if (videoPlayer.isPlaying)
-            {
-                hasStartedPlaying = true;
-            }
-            else if (hasStartedPlaying)
-            {
-                Destroy(gameObject);
-            }
-        }
+    public IEnumerator DestroyIntro()
+    {
+        firstVideoToPlay.Play();
+       yield return new WaitForSecondsRealtime(7f);
+       Destroy(firstVideoToPlay.gameObject);
+       nextVideoToPlay.Play();
+       yield return new WaitForSecondsRealtime(5f);
+       Destroy(nextVideoToPlay.gameObject);
+       nextNextVideoToPlay.Play();
+       yield return new WaitForSecondsRealtime(7f);
+       Destroy(nextNextVideoToPlay.gameObject);
+       Time.timeScale = 1;
     }
 }
